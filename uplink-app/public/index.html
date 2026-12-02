@@ -1181,6 +1181,57 @@
   }
   .dock-btn:hover .label{ opacity: 1; }
 
+  /* ================= VOLUME MIXER POPOVER ================= */
+  .volume-popover{
+    position: absolute; bottom: 72px; left: 50%; transform: translateX(-50%) translateY(8px);
+    width: 286px; padding: 12px 14px; border-radius: 16px;
+    background: rgba(14, 18, 32, 0.94); backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65);
+    display: flex; flex-direction: column; gap: 11px;
+    opacity: 0; pointer-events: none; transition: opacity .18s ease, transform .18s ease;
+    z-index: 25;
+  }
+  .volume-popover.open{ opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+  .vol-row{ display: flex; flex-direction: column; gap: 5px; }
+  .vol-head{
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 600; color: var(--text); font-family: var(--sans);
+  }
+  .vol-title{ display: flex; align-items: center; gap: 6px; }
+  .vol-badge{
+    font-family: var(--mono); font-size: 9px; font-weight: 600; letter-spacing: 0.4px;
+    padding: 1.5px 6px; border-radius: 999px;
+    background: rgba(255,255,255,0.08); color: var(--text-dim);
+  }
+  .vol-badge.live{ background: rgba(56, 189, 248, 0.16); color: #38BDF8; }
+  .vol-pct{ font-family: var(--mono); font-size: 10.5px; color: var(--text-dim); min-width: 34px; text-align: right; }
+  .vol-ctrl{ display: flex; align-items: center; gap: 8px; }
+  .vol-mute-btn{
+    width: 26px; height: 26px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1);
+    background: rgba(255,255,255,0.06); color: var(--text);
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+    flex-shrink: 0; transition: all .15s ease;
+  }
+  .vol-mute-btn:hover{ background: rgba(255,255,255,0.14); }
+  .vol-mute-btn.muted{ background: var(--danger-dim); color: var(--danger); border-color: rgba(255,90,95,0.35); }
+  .vol-slider{
+    -webkit-appearance: none; appearance: none; flex: 1; height: 5px; border-radius: 999px;
+    background: linear-gradient(90deg, var(--vol-color, var(--accent)) var(--vol-pct, 100%), rgba(255,255,255,0.14) var(--vol-pct, 100%));
+    outline: none; cursor: pointer;
+  }
+  .vol-slider::-webkit-slider-thumb{
+    -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%;
+    background: #FFF; box-shadow: 0 2px 6px rgba(0,0,0,0.5); border: 2px solid var(--vol-color, var(--accent));
+    transition: transform .12s ease;
+  }
+  .vol-slider::-webkit-slider-thumb:hover{ transform: scale(1.15); }
+  .vol-slider::-moz-range-thumb{
+    width: 14px; height: 14px; border-radius: 50%; background: #FFF;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.5); border: 2px solid var(--vol-color, var(--accent));
+    cursor: pointer;
+  }
+
   .toast{
     position: fixed; top: 72px; left: 50%; transform: translateX(-50%);
     background: rgba(20, 26, 44, 0.92); border: 1px solid rgba(255, 107, 139, 0.35);
@@ -2460,6 +2511,7 @@
         </div>
         <video id="stageVideo" autoplay muted playsinline style="display:none;"></video>
         <audio id="remoteMicAudio" autoplay playsinline style="display:none;"></audio>
+        <audio id="remoteScreenAudio" autoplay playsinline style="display:none;"></audio>
         <div class="stage-label" id="stageLabel" style="display:none;"></div>
 
         <div class="tile" id="selfTile">
@@ -2499,6 +2551,32 @@
         </div>
 
         <div class="dock-overlay" id="dockOverlay">
+          <div class="volume-popover" id="volumePopover" role="region" aria-label="Volume Controls">
+            <div class="vol-row">
+              <div class="vol-head">
+                <span class="vol-title" id="peerVolLabel">Peer Mic</span>
+                <span class="vol-pct" id="peerVolPct">100%</span>
+              </div>
+              <div class="vol-ctrl">
+                <button type="button" class="vol-mute-btn" id="btnPeerVolMute" title="Mute / Unmute Peer Mic">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                </button>
+                <input type="range" class="vol-slider" id="peerVolSlider" min="0" max="100" value="100" style="--vol-color: #FF6B8B; --vol-pct: 100%;" aria-label="Peer voice volume">
+              </div>
+            </div>
+            <div class="vol-row">
+              <div class="vol-head">
+                <span class="vol-title">Stream Audio <span class="vol-badge" id="streamAudioBadge">No audio</span></span>
+                <span class="vol-pct" id="streamVolPct">100%</span>
+              </div>
+              <div class="vol-ctrl">
+                <button type="button" class="vol-mute-btn" id="btnStreamVolMute" title="Mute / Unmute Stream Audio">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                </button>
+                <input type="range" class="vol-slider" id="streamVolSlider" min="0" max="100" value="100" style="--vol-color: #38BDF8; --vol-pct: 100%;" aria-label="Stream volume">
+              </div>
+            </div>
+          </div>
           <div class="dock">
             <button class="dock-btn" id="btnMic" title="Toggle microphone">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
@@ -2527,6 +2605,14 @@
                 <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
               </svg>
               <span class="label" id="shareModeLabel">48fps</span>
+            </button>
+            <button class="dock-btn" id="btnAudioMixer" title="Volume controls (Peer mic & Stream audio)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+              </svg>
+              <span class="label">Volume</span>
             </button>
             <button class="dock-btn" id="btnFullscreen" title="Toggle fullscreen">
               <svg id="fsIconExpand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
@@ -2753,12 +2839,12 @@
 
   async function getLocalMedia(){
     try{
-      // 1. Steady 720p @ 30 FPS HD webcam + mono 48kHz voice (eliminates join stutter & preserves hardware AEC)
+      // 1. Crisp Full-HD 1080p @ up to 60 FPS webcam + mono 48kHz voice (hardware AEC safe)
       localStream = await navigator.mediaDevices.getUserMedia({
         video: {
-          width: { ideal: 1280, max: 1920 },
-          height: { ideal: 720, max: 1080 },
-          frameRate: { ideal: 30, max: 30 }
+          width: { ideal: 1920, min: 1280, max: 1920 },
+          height: { ideal: 1080, min: 720, max: 1080 },
+          frameRate: { ideal: 48, max: 60 }
         },
         audio: {
           echoCancellation: true,
@@ -2769,7 +2855,7 @@
         }
       });
     }catch(e){
-      console.warn('[uplink] HD capture unsupported, trying standard 720p:', e);
+      console.warn('[uplink] 1080p capture unsupported, trying 720p HD:', e);
       try{
         // 2. Graceful fallback: 720p HD capture
         localStream = await navigator.mediaDevices.getUserMedia({
@@ -2816,8 +2902,12 @@
     const norm = Math.min(1, level/70);
     bars.forEach((b,i)=>{
       const thresh = (i+1)/bars.length;
-      const h = norm > thresh - 0.2 ? 3 + norm*9 : 2;
-      b.style.height = h+'px';
+      const h = Math.round((norm > thresh - 0.2 ? 3 + norm*9 : 2) * 10) / 10;
+      const hStr = h + 'px';
+      if(b._lh !== hStr){
+        b.style.height = hStr;
+        b._lh = hStr;
+      }
     });
   }
 
@@ -3088,8 +3178,9 @@
         const idx = preferred.indexOf(c.mimeType);
         const base = (idx === -1 ? 999 : idx) * 100;
         const fmtp = (c.sdpFmtpLine || '').toLowerCase();
-        // Prefer H264 High/Constrained-High & VP9 profile 0
-        if (c.mimeType === 'video/H264' && (fmtp.includes('6400') || fmtp.includes('42e0'))) return base - 10;
+        // Prefer H.264 High Profile (6400) first for sharper quality at same bitrate, then Constrained Baseline (42e0), then VP9 profile 0
+        if (c.mimeType === 'video/H264' && fmtp.includes('6400')) return base - 20;
+        if (c.mimeType === 'video/H264' && fmtp.includes('42e0')) return base - 10;
         if (c.mimeType === 'video/VP9' && fmtp.includes('profile-id=0')) return base - 10;
         return base;
       }
@@ -3127,18 +3218,18 @@
 
       let vSec = fullSec.replace(/\r\nb=(?:AS|TIAS):[^\r\n]+/g, '');
       if(/\r\nc=IN [^\r\n]+/.test(vSec)){
-        vSec = vSec.replace(/(\r\nc=IN [^\r\n]+)/, '$1\r\nb=AS:6500\r\nb=TIAS:6500000');
+        vSec = vSec.replace(/(\r\nc=IN [^\r\n]+)/, '$1\r\nb=AS:10000\r\nb=TIAS:10000000');
       } else {
-        vSec = vSec.replace(/(m=video[^\r\n]+)/, '$1\r\nb=AS:6500\r\nb=TIAS:6500000');
+        vSec = vSec.replace(/(m=video[^\r\n]+)/, '$1\r\nb=AS:10000\r\nb=TIAS:10000000');
       }
 
-      // Smooth instant-HD start bitrate (2000kbps) prevents initial join stutter while ramping
+      // Smooth instant-HD start bitrate (2500kbps) + 10Mbps headroom eliminates FPS dips during bursts
       vSec = vSec.replace(/a=fmtp:(\d+) ([^\r\n]+)/g, (match, pt, params) => {
         if(!realVideoCodecPts.has(pt) || params.includes('apt=')) return match;
         let p = params;
-        if(!p.includes('x-google-min-bitrate=')) p += ';x-google-min-bitrate=600';
-        if(!p.includes('x-google-start-bitrate=')) p += ';x-google-start-bitrate=2000';
-        if(!p.includes('x-google-max-bitrate=')) p += ';x-google-max-bitrate=6500';
+        if(!p.includes('x-google-min-bitrate=')) p += ';x-google-min-bitrate=800';
+        if(!p.includes('x-google-start-bitrate=')) p += ';x-google-start-bitrate=2500';
+        if(!p.includes('x-google-max-bitrate=')) p += ';x-google-max-bitrate=10000';
         return 'a=fmtp:' + pt + ' ' + p;
       });
       return vSec;
@@ -3342,19 +3433,19 @@
       const params = sender.getParameters();
       if(!params.encodings || !params.encodings.length) params.encodings = [{}];
       if(isSharing){
-        // While screen sharing: throttle camera PIP to 450kbps / 24fps so 1080p 48fps screen gets 90%+ bandwidth
-        params.encodings[0].maxBitrate = 450000;
-        params.encodings[0].maxFramerate = 24;
-        params.encodings[0].scaleResolutionDownBy = 2;
-      } else {
-        // Normal call: smooth 2.2 Mbps @ 30 FPS with balanced adaptation (zero startup stutter)
-        params.encodings[0].maxBitrate = 2200000;
+        // While screen sharing: keep crisp 720p 30fps PIP (1.1 Mbps) while dedicating 85%+ bandwidth to 1080p50 screen
+        params.encodings[0].maxBitrate = 1100000;
         params.encodings[0].maxFramerate = 30;
+        params.encodings[0].scaleResolutionDownBy = 1.5;
+      } else {
+        // Normal call: Full-HD crisp quality up to 60 FPS @ 4.2 Mbps with smooth maintained framerate
+        params.encodings[0].maxBitrate = 4200000;
+        params.encodings[0].maxFramerate = 60;
         params.encodings[0].scaleResolutionDownBy = 1;
       }
       params.encodings[0].priority = 'high';
       params.encodings[0].networkPriority = 'high';
-      params.degradationPreference = 'balanced';
+      params.degradationPreference = 'maintain-framerate';
       sender.setParameters(params).catch(e => console.warn('[uplink] applyCameraSenderParams error:', e));
     }catch(e){
       console.warn('[uplink] could not adjust camera params', e);
@@ -3379,13 +3470,13 @@
         try{
           const params = sender.getParameters();
           if(!params.encodings || !params.encodings.length) params.encodings = [{}];
-          // Smooth Mode: 1080p @ 45-50 FPS (5.5 Mbps) | Safe Mode: 1080p capped 30 FPS (3.8 Mbps)
-          params.encodings[0].maxBitrate = isSmooth ? 5500000 : 3800000;
+          // Smooth Mode: 1080p @ 45-50 FPS (7.0 Mbps, maintain-framerate eliminates micro-drops) | Safe Mode: 1080p capped 30 FPS (3.8 Mbps)
+          params.encodings[0].maxBitrate = isSmooth ? 7000000 : 3800000;
           params.encodings[0].maxFramerate = isSmooth ? 50 : 30;
           params.encodings[0].scaleResolutionDownBy = 1;
           params.encodings[0].priority = 'high';
           params.encodings[0].networkPriority = 'high';
-          params.degradationPreference = isSmooth ? 'balanced' : 'maintain-resolution';
+          params.degradationPreference = isSmooth ? 'maintain-framerate' : 'maintain-resolution';
           sender.setParameters(params).catch(e => console.warn('[uplink] applyScreenSenderParams failed', e));
         }catch(e){ console.warn('[uplink] could not set screen encoder params', e); }
       }
@@ -3440,12 +3531,14 @@
       case 'ready': {
         peerName = msg.name || 'Peer';
         $('remoteName').textContent = peerName;
+        if(typeof updatePeerVolLabel === 'function') updatePeerVolLabel();
         send({ type: 'hello', name: myName });
         break;
       }
       case 'hello': {
         peerName = msg.name || 'Peer';
         $('remoteName').textContent = peerName;
+        if(typeof updatePeerVolLabel === 'function') updatePeerVolLabel();
         setConnStatus('connecting');
         if(isHost){
           if(!pc){ createPeerConnection({ suppressInitialOffer: true }); addLocalTracks(); }
@@ -3457,6 +3550,7 @@
       case 'hello-ack': {
         peerName = msg.name || 'Peer';
         $('remoteName').textContent = peerName;
+        if(typeof updatePeerVolLabel === 'function') updatePeerVolLabel();
         setConnStatus('connecting');
         if(isHost && !isCallActive){
           if(!pc){ createPeerConnection({ suppressInitialOffer: true }); addLocalTracks(); }
@@ -3544,8 +3638,9 @@
           remoteScreenStream.getTracks().forEach(t => { try{ t.stop(); }catch(e){} });
           remoteScreenStream = null;
         }
-        const screenAudio = document.getElementById('remoteScreenAudio');
-        if(screenAudio){ screenAudio.srcObject = null; screenAudio.remove(); }
+        const screenAudio = $('remoteScreenAudio');
+        if(screenAudio) screenAudio.srcObject = null;
+        if(typeof updateStreamAudioBadge === 'function') updateStreamAudioBadge(false);
         setCameraSharingMode(false);
         renderStage();
         break;
@@ -3560,10 +3655,11 @@
         toast(peerName + ' left the call');
         remoteCamStream = null;
         if(remoteScreenStream){ remoteScreenStream.getTracks().forEach(t => { try{ t.stop(); }catch(e){} }); remoteScreenStream = null; }
-        const micAudioEl = document.getElementById('remoteMicAudio');
+        const micAudioEl = $('remoteMicAudio');
         if(micAudioEl) micAudioEl.srcObject = null;
-        const scrAudioEl = document.getElementById('remoteScreenAudio');
-        if(scrAudioEl){ scrAudioEl.srcObject = null; scrAudioEl.remove(); }
+        const scrAudioEl = $('remoteScreenAudio');
+        if(scrAudioEl) scrAudioEl.srcObject = null;
+        if(typeof updateStreamAudioBadge === 'function') updateStreamAudioBadge(false);
         peerSharing = false;
         $('remoteTile').style.display = 'none';
         renderStage();
@@ -3612,8 +3708,8 @@
         const micAudio = $('remoteMicAudio');
         if(micAudio){
           micAudio.srcObject = new MediaStream([track]);
-          micAudio.muted = false;
-          micAudio.volume = 1.0;
+          if(typeof applyAudioVolumes === 'function') applyAudioVolumes();
+          else { micAudio.muted = false; micAudio.volume = 1.0; }
           safePlay(micAudio);
         }
         remoteAnalyser = attachAnalyser(new MediaStream([track]), lvl => drawMeter($('remoteMeter'), lvl));
@@ -3631,6 +3727,9 @@
         track.onended = () => {
           peerSharing = false;
           remoteScreenStream = null;
+          const screenAudio = $('remoteScreenAudio');
+          if(screenAudio) screenAudio.srcObject = null;
+          if(typeof updateStreamAudioBadge === 'function') updateStreamAudioBadge(false);
           setCameraSharingMode(false);
           renderStage();
         };
@@ -3640,16 +3739,18 @@
           toast(peerName + ' started sharing their screen');
         }
       } else if(track.kind === 'audio'){
-        let screenAudio = document.getElementById('remoteScreenAudio');
-        if(!screenAudio){
-          screenAudio = document.createElement('audio');
-          screenAudio.id = 'remoteScreenAudio';
-          screenAudio.autoplay = true;
-          document.body.appendChild(screenAudio);
+        const screenAudio = $('remoteScreenAudio');
+        if(screenAudio){
+          screenAudio.srcObject = new MediaStream([track]);
+          if(typeof applyAudioVolumes === 'function') applyAudioVolumes();
+          else { screenAudio.muted = false; screenAudio.volume = 1.0; }
+          if(typeof updateStreamAudioBadge === 'function') updateStreamAudioBadge(true);
+          track.onended = () => {
+            if(screenAudio) screenAudio.srcObject = null;
+            if(typeof updateStreamAudioBadge === 'function') updateStreamAudioBadge(false);
+          };
+          safePlay(screenAudio);
         }
-        screenAudio.srcObject = new MediaStream([track]);
-        screenAudio.volume = 1.0;
-        safePlay(screenAudio);
       }
     }
     renderStage();
@@ -3932,6 +4033,133 @@
   }
   applyShareModeUI(false);
 
+  // ================= PEER VOICE & STREAM AUDIO VOLUME MIXER =================
+  let peerVolume = (() => {
+    const v = parseInt(localStorage.getItem('uplink_peer_volume') ?? '100', 10);
+    return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 100;
+  })();
+  let streamVolume = (() => {
+    const v = parseInt(localStorage.getItem('uplink_stream_volume') ?? '100', 10);
+    return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 100;
+  })();
+  let peerAudioMuted = false;
+  let streamAudioMuted = false;
+
+  function updatePeerVolLabel(){
+    const el = $('peerVolLabel');
+    if(el) el.textContent = (peerName && peerName !== 'Peer' ? peerName : 'Peer') + ' Mic';
+  }
+
+  function updateStreamAudioBadge(hasAudio){
+    const badge = $('streamAudioBadge');
+    if(!badge) return;
+    badge.textContent = hasAudio ? 'Live' : 'No audio';
+    badge.classList.toggle('live', !!hasAudio);
+  }
+
+  function applyAudioVolumes(){
+    const pVol = peerAudioMuted ? 0 : peerVolume;
+    const sVol = streamAudioMuted ? 0 : streamVolume;
+
+    const micAudio = $('remoteMicAudio');
+    if(micAudio){
+      micAudio.volume = pVol / 100;
+      micAudio.muted = pVol === 0;
+    }
+    const screenAudio = $('remoteScreenAudio');
+    if(screenAudio){
+      screenAudio.volume = sVol / 100;
+      screenAudio.muted = sVol === 0;
+    }
+
+    const pSlider = $('peerVolSlider'), sSlider = $('streamVolSlider');
+    const pPct = $('peerVolPct'), sPct = $('streamVolPct');
+    const pBtn = $('btnPeerVolMute'), sBtn = $('btnStreamVolMute');
+    if(pSlider){
+      pSlider.value = String(pVol);
+      pSlider.style.setProperty('--vol-pct', pVol + '%');
+    }
+    if(sSlider){
+      sSlider.value = String(sVol);
+      sSlider.style.setProperty('--vol-pct', sVol + '%');
+    }
+    if(pPct) pPct.textContent = pVol === 0 ? 'Muted' : pVol + '%';
+    if(sPct) sPct.textContent = sVol === 0 ? 'Muted' : sVol + '%';
+    if(pBtn) pBtn.classList.toggle('muted', pVol === 0);
+    if(sBtn) sBtn.classList.toggle('muted', sVol === 0);
+  }
+
+  if($('peerVolSlider')){
+    $('peerVolSlider').oninput = (e) => {
+      const val = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
+      peerVolume = val;
+      peerAudioMuted = val === 0;
+      try{ localStorage.setItem('uplink_peer_volume', String(val)); }catch(err){}
+      applyAudioVolumes();
+      const micAudio = $('remoteMicAudio');
+      if(micAudio && micAudio.srcObject && micAudio.paused && val > 0) safePlay(micAudio);
+      if(isStageFullscreen()) armDockAutoHide();
+    };
+  }
+  if($('streamVolSlider')){
+    $('streamVolSlider').oninput = (e) => {
+      const val = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
+      streamVolume = val;
+      streamAudioMuted = val === 0;
+      try{ localStorage.setItem('uplink_stream_volume', String(val)); }catch(err){}
+      applyAudioVolumes();
+      const scrAudio = $('remoteScreenAudio');
+      if(scrAudio && scrAudio.srcObject && scrAudio.paused && val > 0) safePlay(scrAudio);
+      if(isStageFullscreen()) armDockAutoHide();
+    };
+  }
+  if($('btnPeerVolMute')){
+    $('btnPeerVolMute').onclick = () => {
+      if(peerAudioMuted || peerVolume === 0){
+        peerAudioMuted = false;
+        if(peerVolume === 0) peerVolume = 100;
+      } else {
+        peerAudioMuted = true;
+      }
+      applyAudioVolumes();
+    };
+  }
+  if($('btnStreamVolMute')){
+    $('btnStreamVolMute').onclick = () => {
+      if(streamAudioMuted || streamVolume === 0){
+        streamAudioMuted = false;
+        if(streamVolume === 0) streamVolume = 100;
+      } else {
+        streamAudioMuted = true;
+      }
+      applyAudioVolumes();
+    };
+  }
+  if($('btnAudioMixer')){
+    $('btnAudioMixer').onclick = (e) => {
+      e.stopPropagation();
+      const pop = $('volumePopover');
+      const open = pop.classList.toggle('open');
+      $('btnAudioMixer').classList.toggle('mirror-active', open);
+      if(open){
+        const micAudio = $('remoteMicAudio');
+        const scrAudio = $('remoteScreenAudio');
+        if(micAudio && micAudio.srcObject && micAudio.paused) safePlay(micAudio);
+        if(scrAudio && scrAudio.srcObject && scrAudio.paused) safePlay(scrAudio);
+      }
+    };
+  }
+  document.addEventListener('click', (e) => {
+    const pop = $('volumePopover');
+    if(pop && pop.classList.contains('open') && !e.target.closest('#volumePopover') && !e.target.closest('#btnAudioMixer')){
+      pop.classList.remove('open');
+      if($('btnAudioMixer')) $('btnAudioMixer').classList.remove('mirror-active');
+    }
+  });
+  applyAudioVolumes();
+  updatePeerVolLabel();
+  updateStreamAudioBadge(false);
+
   $('btnShare').onclick = async () => {
     if(!sharing){
       let stream = null;
@@ -4057,8 +4285,10 @@
     if(localStream) localStream.getTracks().forEach(t=>t.stop());
     if(screenStream) screenStream.getTracks().forEach(t=>t.stop());
     if(remoteScreenStream) remoteScreenStream.getTracks().forEach(t=>t.stop());
-    const micAudioEl = document.getElementById('remoteMicAudio');
+    const micAudioEl = $('remoteMicAudio');
     if(micAudioEl) micAudioEl.srcObject = null;
+    const scrAudioEl = $('remoteScreenAudio');
+    if(scrAudioEl) scrAudioEl.srcObject = null;
     if(channel) channel.close();
     setTimeout(()=> location.reload(), 300);
   }
