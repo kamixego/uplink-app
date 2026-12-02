@@ -365,8 +365,8 @@
     z-index: 12;
   }
   .song-fret-badge .fret-num {
-    font-size: 7.5px;
-    color: #E5C687;
+    font-size: 7px;
+    color: #B59367;
     font-weight: 700;
     min-width: 16px;
     flex-shrink: 0;
@@ -2553,8 +2553,6 @@
   let pc = null, channel = null;
   let makingOffer = false, ignoreOffer = false, localTracksAdded = false;
   let remoteTrackRoles = {};
-  let remoteStreamRoles = {};
-  let remoteMidRoles = {};
   let pendingTracks = {};
   let iceCandidatesQueue = [];
   let handshakeTimer = null;
@@ -3113,36 +3111,33 @@
       return 'a=fmtp:111 ' + p;
     });
 
-    // 2. Properly inject b=AS / b=TIAS and Google BWE hints ONLY onto real video codecs (never RTX apt= / RED / ULPFEC!)
+    // 2. Properly inject b=AS / b=TIAS and Google BWE start/min/max bitrate into every m=video section
     const sections = s.split(/\r\nm=/);
     const outSections = sections.map((sec, idx) => {
       const fullSec = idx === 0 ? sec : 'm=' + sec;
       if(!fullSec.startsWith('m=video')) return fullSec;
 
-      // Identify ONLY real video codec payload types from a=rtpmap lines
-      const realVideoCodecPts = new Set();
-      const rtpmapRe = /a=rtpmap:(\d+)\s+(VP8|VP9|H264|AV1)\//gi;
-      let rm;
-      while((rm = rtpmapRe.exec(fullSec)) !== null){
-        realVideoCodecPts.add(rm[1]);
-      }
+      // Collect video payload types from m=video <port> <proto> <fmt...>
+      const firstLineEnd = fullSec.indexOf('\r\n');
+      const mLine = firstLineEnd >= 0 ? fullSec.slice(0, firstLineEnd) : fullSec;
+      const videoPts = new Set(mLine.trim().split(/\s+/).slice(3));
 
       // Remove stale b=AS / b=TIAS so we don't duplicate
       let vSec = fullSec.replace(/\r\nb=(?:AS|TIAS):[^\r\n]+/g, '');
-      // Insert b=AS:6000 and b=TIAS:6000000 after c=IN line (or m=video line)
+      // Insert b=AS:8000 and b=TIAS:8000000 after c=IN line (or m=video line)
       if(/\r\nc=IN [^\r\n]+/.test(vSec)){
-        vSec = vSec.replace(/(\r\nc=IN [^\r\n]+)/, '$1\r\nb=AS:6000\r\nb=TIAS:6000000');
+        vSec = vSec.replace(/(\r\nc=IN [^\r\n]+)/, '$1\r\nb=AS:8000\r\nb=TIAS:8000000');
       } else {
-        vSec = vSec.replace(/(m=video[^\r\n]+)/, '$1\r\nb=AS:6000\r\nb=TIAS:6000000');
+        vSec = vSec.replace(/(m=video[^\r\n]+)/, '$1\r\nb=AS:8000\r\nb=TIAS:8000000');
       }
 
-      // Apply bitrate bounds ONLY to actual video codec fmtp lines (never apt= RTX lines!)
+      // Apply Instant-HD bitrate bounds to video codec fmtp lines (prevents blurry startup & dips)
       vSec = vSec.replace(/a=fmtp:(\d+) ([^\r\n]+)/g, (match, pt, params) => {
-        if(!realVideoCodecPts.has(pt) || params.includes('apt=')) return match;
+        if(!videoPts.has(pt)) return match;
         let p = params;
-        if(!p.includes('x-google-min-bitrate=')) p += ';x-google-min-bitrate=500';
-        if(!p.includes('x-google-start-bitrate=')) p += ';x-google-start-bitrate=1800';
-        if(!p.includes('x-google-max-bitrate=')) p += ';x-google-max-bitrate=6000';
+        if(!p.includes('x-google-min-bitrate=')) p += ';x-google-min-bitrate=1000';
+        if(!p.includes('x-google-start-bitrate=')) p += ';x-google-start-bitrate=2500';
+        if(!p.includes('x-google-max-bitrate=')) p += ';x-google-max-bitrate=8000';
         return 'a=fmtp:' + pt + ' ' + p;
       });
       return vSec;
@@ -3220,30 +3215,12 @@
     });
     pc._suppressOffer = !!(opts && opts.suppressInitialOffer);
 
-    function sendActiveMidRoles(){
-      if(!pc || !pc.getTransceivers) return;
-      const map = {};
-      const camTracks = new Set(localStream ? localStream.getTracks().map(t => t.id) : []);
-      const scrTracks = new Set(screenStream ? screenStream.getTracks().map(t => t.id) : []);
-      pc.getTransceivers().forEach(t => {
-        if(t.mid && t.sender && t.sender.track){
-          if(scrTracks.has(t.sender.track.id)) map[t.mid] = 'screen';
-          else if(camTracks.has(t.sender.track.id)) map[t.mid] = 'camera';
-        }
-      });
-      if(Object.keys(map).length > 0){
-        send({ type: 'mid-roles', map });
-      }
-    }
-    pc._sendActiveMidRoles = sendActiveMidRoles;
-
     pc.onnegotiationneeded = async () => {
-      console.log('[uplink] negotiationneeded, suppressed=', pc._suppressOffer, 'signalingState=', pc.signalingState);
+      console.log('[uplink] negotiationneeded, suppressed=', pc._suppressOffer);
       if(pc._suppressOffer) return;
       try{
         makingOffer = true;
         await pc.setLocalDescription();
-        sendActiveMidRoles();
         const upgradedSdp = upgradeSdpForStudioAudio(pc.localDescription.sdp);
         send({ type:'sdp', description: { type: pc.localDescription.type, sdp: upgradedSdp } });
       }catch(e){
@@ -3306,35 +3283,23 @@
       }catch(e){}
 
       const trackId = ev.track.id;
-      const streamId = ev.streams && ev.streams[0] ? ev.streams[0].id : null;
-      const mid = ev.transceiver ? ev.transceiver.mid : null;
-      const resolvedRole = remoteTrackRoles[trackId]
-        || (streamId && remoteStreamRoles[streamId])
-        || (mid && remoteMidRoles[mid])
-        || null;
-
-      console.log('[uplink] ontrack', ev.track.kind, trackId.slice(0,6), 'mid:', mid, 'stream:', streamId ? streamId.slice(0,6) : 'none', 'role:', resolvedRole || 'pending');
-      if(resolvedRole){
-        assignRemoteTrack(ev, resolvedRole);
+      console.log('[uplink] ontrack', ev.track.kind, trackId.slice(0,6), 'role known:', !!remoteTrackRoles[trackId]);
+      const role = remoteTrackRoles[trackId];
+      if(role){
+        assignRemoteTrack(ev, role);
       } else {
         pendingTracks[trackId] = ev;
         setTimeout(() => {
           if(pendingTracks[trackId]){
-            const lateEv = pendingTracks[trackId];
-            const lateStreamId = lateEv.streams && lateEv.streams[0] ? lateEv.streams[0].id : null;
-            const lateMid = lateEv.transceiver ? lateEv.transceiver.mid : null;
-            const lateRole = remoteTrackRoles[trackId]
-              || (lateStreamId && remoteStreamRoles[lateStreamId])
-              || (lateMid && remoteMidRoles[lateMid]);
             const haveThatKindAlready = remoteCamStream && (
               ev.track.kind === 'video' ? remoteCamStream.getVideoTracks().length > 0 : remoteCamStream.getAudioTracks().length > 0
             );
-            const fallbackRole = lateRole || (haveThatKindAlready ? 'screen' : 'camera');
+            const fallbackRole = haveThatKindAlready ? 'screen' : 'camera';
             console.log('[uplink] fallback role for', trackId.slice(0,6), '->', fallbackRole);
-            assignRemoteTrack(lateEv, fallbackRole);
+            assignRemoteTrack(pendingTracks[trackId], fallbackRole);
             delete pendingTracks[trackId];
           }
-        }, 1200);
+        }, 1500);
       }
     };
   }
@@ -3371,25 +3336,23 @@
     }
   }
 
-  function applyScreenSenderParams(shouldConstrain = false){
+  function applyScreenSenderParams(){
     if(!pc || !screenStream) return;
     const videoTrack = screenStream.getVideoTracks()[0];
     if(videoTrack){
       const isSharp = shareQualityMode === 'sharp';
       videoTrack.contentHint = isSharp ? 'detail' : 'motion';
-      if(shouldConstrain){
-        try{
-          videoTrack.applyConstraints({
-            frameRate: { ideal: isSharp ? 30 : 60, max: isSharp ? 30 : 60 }
-          }).catch(() => {});
-        }catch(e){}
-      }
+      try{
+        videoTrack.applyConstraints({
+          frameRate: { ideal: isSharp ? 30 : 60, max: isSharp ? 30 : 60 }
+        }).catch(() => {});
+      }catch(e){}
       const sender = pc.getSenders().find(s => s.track === videoTrack);
       if(sender){
         try{
           const params = sender.getParameters();
           if(!params.encodings || !params.encodings.length) params.encodings = [{}];
-          params.encodings[0].maxBitrate = isSharp ? 4500000 : 6000000;
+          params.encodings[0].maxBitrate = isSharp ? 6000000 : 6500000;
           params.encodings[0].maxFramerate = isSharp ? 30 : 60;
           params.encodings[0].scaleResolutionDownBy = 1;
           params.encodings[0].priority = 'high';
@@ -3418,7 +3381,7 @@
 
   function applyAllSenderQualityParams(){
     applyCameraSenderParams(!!(sharing || peerSharing));
-    if(sharing && screenStream) applyScreenSenderParams(false);
+    if(sharing && screenStream) applyScreenSenderParams();
   }
 
   function setCameraSharingMode(isSharing){
@@ -3431,7 +3394,7 @@
     localTracksAdded = true;
     localStream.getTracks().forEach(track => {
       pc.addTrack(track, localStream);
-      send({ type:'track-meta', role:'camera', trackId: track.id, streamId: localStream.id });
+      send({ type:'track-meta', role:'camera', trackId: track.id });
     });
 
     applyCameraSenderParams(!!(sharing || peerSharing));
@@ -3481,12 +3444,7 @@
         ignoreOffer = !polite && offerCollision;
         if(ignoreOffer){ console.log('[uplink] ignoring colliding offer'); return; }
         const upgradedRemote = upgradeSdpForStudioAudio(desc.sdp);
-        try{
-          await pc.setRemoteDescription(new RTCSessionDescription({ type: desc.type, sdp: upgradedRemote }));
-        }catch(sdpErr){
-          console.warn('[uplink] upgraded SDP rejected, falling back to raw SDP:', sdpErr);
-          await pc.setRemoteDescription(new RTCSessionDescription(desc));
-        }
+        await pc.setRemoteDescription(new RTCSessionDescription({ type: desc.type, sdp: upgradedRemote }));
 
         // Drain buffered ICE candidates immediately
         if(iceCandidatesQueue.length > 0){
@@ -3500,7 +3458,6 @@
 
         if(desc.type === 'offer'){
           await pc.setLocalDescription();
-          if(pc._sendActiveMidRoles) pc._sendActiveMidRoles();
           const upgradedLocal = upgradeSdpForStudioAudio(pc.localDescription.sdp);
           send({ type:'sdp', description: { type: pc.localDescription.type, sdp: upgradedLocal } });
           pc._suppressOffer = false;
@@ -3521,30 +3478,10 @@
         break;
       }
       case 'track-meta': {
-        if(msg.trackId) remoteTrackRoles[msg.trackId] = msg.role;
-        if(msg.streamId) remoteStreamRoles[msg.streamId] = msg.role;
-        // Resolve any matching pending tracks immediately
-        for(const tid of Object.keys(pendingTracks)){
-          const pendingEv = pendingTracks[tid];
-          const sId = pendingEv.streams && pendingEv.streams[0] ? pendingEv.streams[0].id : null;
-          if(tid === msg.trackId || (msg.streamId && sId === msg.streamId)){
-            assignRemoteTrack(pendingEv, msg.role);
-            delete pendingTracks[tid];
-          }
-        }
-        break;
-      }
-      case 'mid-roles': {
-        if(msg.map){
-          Object.assign(remoteMidRoles, msg.map);
-          for(const tid of Object.keys(pendingTracks)){
-            const pendingEv = pendingTracks[tid];
-            const mid = pendingEv.transceiver ? pendingEv.transceiver.mid : null;
-            if(mid && remoteMidRoles[mid]){
-              assignRemoteTrack(pendingEv, remoteMidRoles[mid]);
-              delete pendingTracks[tid];
-            }
-          }
+        remoteTrackRoles[msg.trackId] = msg.role;
+        if(pendingTracks[msg.trackId]){
+          assignRemoteTrack(pendingTracks[msg.trackId], msg.role);
+          delete pendingTracks[msg.trackId];
         }
         break;
       }
@@ -3582,17 +3519,7 @@
     const p = el.play();
     if(p && p.catch) p.catch((err) => {
       console.warn('[uplink] autoplay blocked for', el.id, err && err.name);
-      // For video elements, immediately fall back to muted playback so video feed NEVER stays invisible/paused
-      if(el.tagName === 'VIDEO' && !el.muted){
-        el.muted = true;
-        el.play().catch(()=>{});
-      }
-      const retry = () => {
-        if(el.id === 'stageVideo' && !sharing) el.muted = false;
-        el.play().catch(()=>{});
-        document.removeEventListener('click', retry);
-        document.removeEventListener('touchstart', retry);
-      };
+      const retry = () => { el.play().catch(()=>{}); document.removeEventListener('click', retry); document.removeEventListener('touchstart', retry); };
       document.addEventListener('click', retry, { once:true });
       document.addEventListener('touchstart', retry, { once:true });
     });
@@ -3620,7 +3547,6 @@
           remoteScreenStream.getTracks().forEach(t => { try{ t.stop(); }catch(e){} });
         }
         remoteScreenStream = new MediaStream([track]);
-        track.onunmute = () => renderStage();
         track.onended = () => {
           peerSharing = false;
           remoteScreenStream = null;
@@ -3904,7 +3830,7 @@
     }
     if(lbl) lbl.textContent = isSharp ? 'Sharp' : '60fps';
     if(sharing && screenStream){
-      applyScreenSenderParams(showNotification);
+      applyScreenSenderParams();
     }
     if(showNotification){
       toast(isSharp
@@ -3964,22 +3890,18 @@
       const screenAudioTrack = screenStream.getAudioTracks()[0];
       if(screenAudioTrack && 'contentHint' in screenAudioTrack) screenAudioTrack.contentHint = 'music';
 
-      const newScreenTransceivers = [];
       screenStream.getTracks().forEach(track => {
-        let sender = null;
-        if(pc) sender = pc.addTrack(track, screenStream);
-        send({ type:'track-meta', role:'screen', trackId: track.id, streamId: screenStream.id });
-        if(pc && pc.getTransceivers && sender && track.kind === 'video'){
-          const tr = pc.getTransceivers().find(t => t.sender === sender);
-          if(tr) newScreenTransceivers.push(tr);
-        }
+        if(pc) pc.addTrack(track, screenStream);
+        send({ type:'track-meta', role:'screen', trackId: track.id });
       });
 
-      // Apply codec preference ONLY to newly added screen transceiver(s), never mutating active camera transceiver
+      // Enforce hardware-friendly codec preference on the new screen transceiver & apply high-bitrate params
       try{
-        newScreenTransceivers.forEach(preferHighQualityCodecs);
+        if(pc && pc.getTransceivers){
+          pc.getTransceivers().forEach(preferHighQualityCodecs);
+        }
       }catch(e){}
-      applyScreenSenderParams(false);
+      applyScreenSenderParams();
 
       // Throttle camera PIP to 600kbps during screen share to dedicate 90%+ resources to screen
       setCameraSharingMode(true);
@@ -4154,8 +4076,7 @@
     fetch('/api/playlist?list=PLZ23ggtD0XnY')
       .then(r => r.ok ? r.json() : null)
       .then(data => {
-        // Never overwrite the 19-track baseline with a truncated datacenter scrape (< 10 tracks)
-        if (data && Array.isArray(data.tracks) && data.tracks.length >= 10) {
+        if (data && Array.isArray(data.tracks) && data.tracks.length > 0) {
           tarabSongs = data.tracks.map(t => ({
             videoId: t.videoId || '',
             title: t.title || 'Track',
